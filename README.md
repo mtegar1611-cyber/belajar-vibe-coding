@@ -8,6 +8,7 @@ dengan Bun, TypeScript, Elysia, Drizzle ORM, dan MySQL.
 - **Bun** — runtime JavaScript/TypeScript, package manager, dan test runner.
 - **TypeScript** — bahasa aplikasi dengan pemeriksaan tipe.
 - **Elysia** — framework HTTP untuk menyusun route dan menangani request.
+- **@elysiajs/swagger** — menghasilkan Swagger UI dan spesifikasi OpenAPI dari route Elysia.
 - **Drizzle ORM** — akses database dan definisi schema berbasis TypeScript.
 - **MySQL** — penyimpanan user dan session; koneksi dibuat melalui `mysql2`.
 - **Drizzle Kit** — pembuatan dan penerapan migrasi database.
@@ -97,6 +98,25 @@ Authorization: Bearer <token>
 Endpoint current user hanya mengembalikan `id`, `name`, `email`, dan
 `created_at`; password tidak disertakan. Payload tidak valid ditolak dengan
 `422`. Kesalahan autentikasi mengembalikan `401`.
+
+## Swagger API documentation
+
+Jalankan aplikasi, lalu buka Swagger UI di
+[http://localhost:3000/swagger](http://localhost:3000/swagger). Dokumen OpenAPI
+JSON tersedia di
+[http://localhost:3000/swagger/json](http://localhost:3000/swagger/json).
+
+Untuk mencoba endpoint yang membutuhkan autentikasi:
+
+1. Gunakan `POST /api/user/login` dengan kredensial user yang sudah terdaftar.
+2. Salin token UUID dari field `data` pada response login.
+3. Klik **Authorize** di Swagger UI, lalu masukkan token tersebut. Swagger UI
+   akan mengirimkannya sebagai `Authorization: Bearer <token>`.
+4. Jalankan `GET /api/user/current` atau `DELETE /api/user/logout` dengan
+   tombol **Try it out**.
+
+Swagger membantu menjelajahi kontrak API, tetapi tidak menggantikan autentikasi
+atau kontrol akses aplikasi.
 
 ## Database schema
 

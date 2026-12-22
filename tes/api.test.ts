@@ -86,6 +86,38 @@ mock.module("../src/services/user-service", () => ({
 const { createApp } = await import("../src/app");
 const app = createApp();
 
+interface OpenApiSchema {
+  $ref?: string;
+  const?: string;
+  enum?: string[];
+  format?: string;
+  maxLength?: number;
+  properties?: Record<string, OpenApiSchema>;
+  required?: string[];
+  type?: string;
+  writeOnly?: boolean;
+}
+
+interface OpenApiOperation {
+  requestBody?: {
+    content?: Record<string, { schema?: OpenApiSchema }>;
+  };
+  responses?: Record<
+    string,
+    { content?: Record<string, { schema?: OpenApiSchema }> }
+  >;
+  security?: Array<Record<string, string[]>>;
+}
+
+interface OpenApiDocument {
+  openapi: string;
+  paths: Record<string, Record<string, OpenApiOperation>>;
+  components?: {
+    securitySchemes?: Record<string, { type?: string; scheme?: string }>;
+    schemas?: Record<string, OpenApiSchema>;
+  };
+}
+
 function seedUser(
   overrides: Partial<TestUser> = {}
 ): TestUser {
@@ -99,6 +131,18 @@ function seedUser(
   };
   users.set(user.email, user);
   return user;
+}
+
+function resolveOpenApiSchema(
+  document: OpenApiDocument,
+  schema?: OpenApiSchema
+): OpenApiSchema | undefined {
+  if (!schema?.$ref) {
+    return schema;
+  }
+
+  const schemaName = schema.$ref.split("/").pop();
+  return schemaName ? document.components?.schemas?.[schemaName] : undefined;
 }
 
 function jsonRequest(
@@ -124,6 +168,14 @@ afterEach(() => {
   sessions.clear();
   nextUserId = 1;
 });
+
+async function getOpenApiDocument(): Promise<OpenApiDocument> {
+  const response = await app.handle(
+    new Request("http://localhost/swagger/json")
+  );
+  expect(response.status).toBe(200);
+  return (await response.json()) as OpenApiDocument;
+}
 
 describe("GET /", () => {
   it("returns the API running message", async () => {
@@ -403,5 +455,98 @@ describe("DELETE /api/user/logout", () => {
 
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+});
+
+describe("Swagger documentation", () => {
+  it("serves the Swagger UI and OpenAPI document", async () => {
+    const uiResponse = await app.handle(
+      new Request("http://localhost/swagger")
+    );
+    const document = await getOpenApiDocument();
+
+    expect(uiResponse.status).toBe(200);
+    expect(uiResponse.headers.get("content-type")).toContain("text/html");
+    expect(document.openapi).toBe("3.0.3");
+    expect(Object.keys(document.paths)).toEqual(
+      expect.arrayContaining([
+        "/",
+        "/health/",
+        "/api/user",
+        "/api/user/login",
+        "/api/user/current",
+        "/api/user/logout",
+      ])
+    );
+  });
+
+  it("documents request constraints, responses, and Bearer authentication", async () => {
+    const document = await getOpenApiDocument();
+    const root = document.paths["/"]?.get;
+    const health = document.paths["/health/"]?.get;
+    const rootResponse = resolveOpenApiSchema(
+      document,
+      root?.responses?.["200"]?.content?.["application/json"]?.schema
+    );
+    const healthResponse = resolveOpenApiSchema(
+      document,
+      health?.responses?.["200"]?.content?.["application/json"]?.schema
+    );
+    const registration = document.paths["/api/user"]?.post;
+    const registrationSchema =
+      registration?.requestBody?.content?.["application/json"]?.schema;
+    const login = document.paths["/api/user/login"]?.post;
+    const currentUser = document.paths["/api/user/current"]?.get;
+    const logout = document.paths["/api/user/logout"]?.delete;
+    const loginResponse = resolveOpenApiSchema(
+      document,
+      login?.responses?.["200"]?.content?.["application/json"]?.schema
+    );
+    const currentUserResponse = resolveOpenApiSchema(
+      document,
+      currentUser?.responses?.["200"]?.content?.["application/json"]?.schema
+    );
+    const currentUserData = resolveOpenApiSchema(
+      document,
+      currentUserResponse?.properties?.data
+    );
+
+    expect(rootResponse?.properties?.message?.const).toBe("API is running");
+    expect(healthResponse?.properties?.status?.const).toBe("ok");
+    expect(healthResponse?.properties?.timestamp?.format).toBe("date-time");
+    expect(registrationSchema?.required).toEqual(
+      expect.arrayContaining(["name", "email", "password"])
+    );
+    expect(registrationSchema?.properties?.name?.maxLength).toBe(500);
+    expect(registrationSchema?.properties?.password?.writeOnly).toBe(true);
+    expect(Object.keys(registration?.responses ?? {})).toEqual(
+      expect.arrayContaining(["201", "409", "422"])
+    );
+    expect(Object.keys(login?.responses ?? {})).toEqual(
+      expect.arrayContaining(["200", "401", "422"])
+    );
+    expect(loginResponse?.properties?.data?.format).toBe("uuid");
+    expect(Object.keys(currentUser?.responses ?? {})).toEqual(
+      expect.arrayContaining(["200", "401"])
+    );
+    expect(Object.keys(logout?.responses ?? {})).toEqual(
+      expect.arrayContaining(["200", "401"])
+    );
+    expect(Object.keys(currentUserData?.properties ?? {})).toEqual(
+      expect.arrayContaining(["id", "name", "email", "created_at"])
+    );
+    expect(currentUserData?.properties?.created_at?.format).toBe("date-time");
+    expect(currentUser?.security).toEqual([{ BearerAuth: [] }]);
+    expect(logout?.security).toEqual([{ BearerAuth: [] }]);
+    expect(registration?.security).toBeUndefined();
+    expect(login?.security).toBeUndefined();
+    expect(root?.security).toBeUndefined();
+    expect(health?.security).toBeUndefined();
+    expect(currentUserData?.properties?.password).toBeUndefined();
+    expect(document.components?.securitySchemes?.BearerAuth).toEqual(
+      expect.objectContaining({ type: "http", scheme: "bearer" })
+    );
+    expect(JSON.stringify(document)).not.toContain("DATABASE_URL");
+    expect(JSON.stringify(document)).not.toContain("mysql://");
   });
 });
