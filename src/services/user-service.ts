@@ -1,9 +1,14 @@
 import { eq } from "drizzle-orm";
 import { db } from "../db";
-import { user } from "../db/schema";
+import { session, user } from "../db/schema";
 
 export interface RegisterUserInput {
   name: string;
+  email: string;
+  password: string;
+}
+
+export interface LoginUserInput {
   email: string;
   password: string;
 }
@@ -12,6 +17,13 @@ export class EmailAlreadyRegisteredError extends Error {
   constructor() {
     super("email sudah terdaftar");
     this.name = "EmailAlreadyRegisteredError";
+  }
+}
+
+export class InvalidCredentialsError extends Error {
+  constructor() {
+    super("email atau password salah");
+    this.name = "InvalidCredentialsError";
   }
 }
 
@@ -55,4 +67,34 @@ export async function registerUser(input: RegisterUserInput): Promise<void> {
     }
     throw error;
   }
+}
+
+export async function loginUser(input: LoginUserInput): Promise<string> {
+  const [foundUser] = await db
+    .select({ id: user.id, password: user.password })
+    .from(user)
+    .where(eq(user.email, input.email))
+    .limit(1);
+
+  if (!foundUser) {
+    throw new InvalidCredentialsError();
+  }
+
+  const isPasswordValid = await Bun.password.verify(
+    input.password,
+    foundUser.password
+  );
+
+  if (!isPasswordValid) {
+    throw new InvalidCredentialsError();
+  }
+
+  const token = crypto.randomUUID();
+
+  await db.insert(session).values({
+    token,
+    userId: foundUser.id,
+  });
+
+  return token;
 }

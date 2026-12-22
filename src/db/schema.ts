@@ -7,3 +7,12 @@ export const user = mysqlTable("user", {
   password: varchar("password", { length: 255 }).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
+
+export const session = mysqlTable("session", {
+  id: int("id").autoincrement().primaryKey(),
+  token: varchar("token", { length: 255 }).notNull().unique(),
+  userId: int("user_id")
+    .notNull()
+    .references(() => user.id),
+  createAt: timestamp("create_at").defaultNow().notNull(),
+});
