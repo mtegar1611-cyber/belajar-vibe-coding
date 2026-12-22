@@ -15,12 +15,20 @@ class MockInvalidCredentialsError extends Error {
   }
 }
 
+class MockUnauthorizedError extends Error {
+  constructor() {
+    super("unautorized");
+    this.name = "UnauthorizedError";
+  }
+}
+
 const registeredUsers = new Map<string, string>();
 const sessions = new Map<string, string>();
 
 mock.module("../services/user-service", () => ({
   EmailAlreadyRegisteredError: MockEmailAlreadyRegisteredError,
   InvalidCredentialsError: MockInvalidCredentialsError,
+  UnauthorizedError: MockUnauthorizedError,
   registerUser: async (input: {
     name: string;
     email: string;
@@ -44,6 +52,18 @@ mock.module("../services/user-service", () => ({
     const token = crypto.randomUUID();
     sessions.set(token, input.email);
     return token;
+  },
+  getCurrentUser: async (token: string) => {
+    const email = sessions.get(token);
+    if (!email) {
+      throw new MockUnauthorizedError();
+    }
+    return {
+      id: 1,
+      name: "eko",
+      email,
+      created_at: new Date("2026-12-23T06:47:24.000Z"),
+    };
   },
 }));
 
@@ -186,5 +206,70 @@ describe("POST /api/user/login", () => {
     );
 
     expect(response.status).toBe(422);
+  });
+});
+
+describe("GET /api/user/current", () => {
+  it("returns current user data when Bearer token is valid", async () => {
+    sessions.clear();
+    sessions.set("valid-uuid-token", "eko@lokalhost");
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/current", {
+        method: "GET",
+        headers: { Authorization: "Bearer valid-uuid-token" },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      data: Record<string, unknown>;
+    };
+    expect(body).toEqual({
+      data: {
+        id: 1,
+        name: "eko",
+        email: "eko@lokalhost",
+        created_at: "2026-12-23T06:47:24.000Z",
+      },
+    });
+    expect(body.data.password).toBeUndefined();
+  });
+
+  it("returns 401 when Authorization header is missing", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/current", {
+        method: "GET",
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+
+  it("returns 401 when Authorization header format is invalid", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/current", {
+        method: "GET",
+        headers: { Authorization: "Basic some-token" },
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+
+  it("returns 401 when token is not found", async () => {
+    sessions.clear();
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/current", {
+        method: "GET",
+        headers: { Authorization: "Bearer invalid-token" },
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
   });
 });
