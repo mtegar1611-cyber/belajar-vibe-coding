@@ -15,6 +15,13 @@
       "when": 1797982117579,
       "tag": "0001_fat_scarlet_spider",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1797981279492,
+      "tag": "0002_small_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }
