@@ -65,6 +65,11 @@ mock.module("../services/user-service", () => ({
       created_at: new Date("2026-12-23T06:47:24.000Z"),
     };
   },
+  logoutUser: async (token: string) => {
+    if (!sessions.delete(token)) {
+      throw new MockUnauthorizedError();
+    }
+  },
 }));
 
 const { userRoute } = await import("./user-route");
@@ -265,6 +270,69 @@ describe("GET /api/user/current", () => {
     const response = await testApp.handle(
       new Request("http://localhost/api/user/current", {
         method: "GET",
+        headers: { Authorization: "Bearer invalid-token" },
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+});
+
+describe("DELETE /api/user/logout", () => {
+  it("deletes session and returns { data: 'ok' } when Bearer token is valid", async () => {
+    sessions.clear();
+    sessions.set("valid-uuid-token", "eko@localhost");
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/logout", {
+        method: "DELETE",
+        headers: { Authorization: "Bearer valid-uuid-token" },
+      })
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: "ok" });
+    expect(sessions.has("valid-uuid-token")).toBe(false);
+
+    const retryResponse = await testApp.handle(
+      new Request("http://localhost/api/user/current", {
+        method: "GET",
+        headers: { Authorization: "Bearer valid-uuid-token" },
+      })
+    );
+    expect(retryResponse.status).toBe(401);
+  });
+
+  it("returns 401 when Authorization header is missing", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/logout", {
+        method: "DELETE",
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+
+  it("returns 401 when Authorization header format is invalid", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/logout", {
+        method: "DELETE",
+        headers: { Authorization: "Basic some-token" },
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "unautorized" });
+  });
+
+  it("returns 401 when token is not found", async () => {
+    sessions.clear();
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/logout", {
+        method: "DELETE",
         headers: { Authorization: "Bearer invalid-token" },
       })
     );
