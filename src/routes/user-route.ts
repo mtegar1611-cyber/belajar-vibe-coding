@@ -1,10 +1,21 @@
 import { Elysia, t } from "elysia";
 import {
   EmailAlreadyRegisteredError,
+  getCurrentUser,
   InvalidCredentialsError,
   loginUser,
   registerUser,
+  UnauthorizedError,
 } from "../services/user-service";
+
+function extractBearerToken(authorization?: string): string | null {
+  if (!authorization) {
+    return null;
+  }
+
+  const match = authorization.trim().match(/^Bearer\s+(\S+)$/i);
+  return match?.[1] ?? null;
+}
 
 export const userRoute = new Elysia({ prefix: "/api" })
   .post(
@@ -51,4 +62,23 @@ export const userRoute = new Elysia({ prefix: "/api" })
         password: t.String({ minLength: 1 }),
       }),
     }
-  );
+  )
+  .get("/user/current", async ({ headers, set }) => {
+    const token = extractBearerToken(headers.authorization);
+    if (!token) {
+      set.status = 401;
+      return { error: "unautorized" };
+    }
+
+    try {
+      const currentUser = await getCurrentUser(token);
+      set.status = 200;
+      return { data: currentUser };
+    } catch (error) {
+      if (error instanceof UnauthorizedError) {
+        set.status = 401;
+        return { error: error.message };
+      }
+      throw error;
+    }
+  });
