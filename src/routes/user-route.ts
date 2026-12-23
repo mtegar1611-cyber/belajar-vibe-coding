@@ -36,7 +36,7 @@ export const userRoute = new Elysia({ prefix: "/api" })
     },
     {
       body: t.Object({
-        name: t.String({ minLength: 1 }),
+        name: t.String({ minLength: 1, maxLength: 500 }),
         email: t.String({ minLength: 1 }),
         password: t.String({ minLength: 1 }),
       }),

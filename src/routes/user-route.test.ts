@@ -23,6 +23,7 @@ class MockUnauthorizedError extends Error {
 }
 
 const registeredUsers = new Map<string, string>();
+const registeredNames = new Map<string, string>();
 const sessions = new Map<string, string>();
 
 mock.module("../services/user-service", () => ({
@@ -43,6 +44,7 @@ mock.module("../services/user-service", () => ({
     expect(hash.startsWith("$2")).toBe(true);
     expect(await Bun.password.verify(input.password, hash)).toBe(true);
     registeredUsers.set(input.email, hash);
+    registeredNames.set(input.email, input.name);
   },
   loginUser: async (input: { email: string; password: string }) => {
     const hash = registeredUsers.get(input.email);
@@ -93,6 +95,42 @@ describe("POST /api/user", () => {
 
     expect(response.status).toBe(201);
     expect(await response.json()).toEqual({ data: "ok" });
+  });
+
+  it("registers a user with a 300-character name", async () => {
+    registeredUsers.clear();
+    const name = "n".repeat(300);
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name,
+          email: "long-name@localhost",
+          password: "rahasia",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(201);
+    expect(registeredNames.get("long-name@localhost")).toBe(name);
+  });
+
+  it("rejects a name longer than 500 characters with 422", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: "n".repeat(501),
+          email: "too-long-name@localhost",
+          password: "rahasia",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(422);
   });
 
   it("returns { error: 'email sudah terdaftar' } when email already exists", async () => {
