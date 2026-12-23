@@ -21,6 +21,7 @@ export interface CurrentUser {
 }
 
 export class EmailAlreadyRegisteredError extends Error {
+  /** Membuat error untuk menandai bahwa email sudah digunakan. */
   constructor() {
     super("email sudah terdaftar");
     this.name = "EmailAlreadyRegisteredError";
@@ -28,6 +29,7 @@ export class EmailAlreadyRegisteredError extends Error {
 }
 
 export class InvalidCredentialsError extends Error {
+  /** Membuat error saat email atau password tidak cocok. */
   constructor() {
     super("email atau password salah");
     this.name = "InvalidCredentialsError";
@@ -35,12 +37,14 @@ export class InvalidCredentialsError extends Error {
 }
 
 export class UnauthorizedError extends Error {
+  /** Membuat error saat session tidak memiliki token yang valid. */
   constructor() {
     super("unautorized");
     this.name = "UnauthorizedError";
   }
 }
 
+/** Memeriksa error MySQL duplikat, termasuk error yang dibungkus dalam `cause`. */
 function isDuplicateEntryError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) {
     return false;
@@ -54,6 +58,7 @@ function isDuplicateEntryError(error: unknown): boolean {
   return record.cause ? isDuplicateEntryError(record.cause) : false;
 }
 
+/** Mendaftarkan user baru dengan password yang di-hash dan email yang unik. */
 export async function registerUser(input: RegisterUserInput): Promise<void> {
   const existing = await db
     .select({ id: user.id })
@@ -83,6 +88,7 @@ export async function registerUser(input: RegisterUserInput): Promise<void> {
   }
 }
 
+/** Memvalidasi kredensial user, membuat session, lalu mengembalikan tokennya. */
 export async function loginUser(input: LoginUserInput): Promise<string> {
   const [foundUser] = await db
     .select({ id: user.id, password: user.password })
@@ -113,6 +119,7 @@ export async function loginUser(input: LoginUserInput): Promise<string> {
   return token;
 }
 
+/** Mengambil data publik user berdasarkan token session yang aktif. */
 export async function getCurrentUser(token: string): Promise<CurrentUser> {
   if (!token) {
     throw new UnauthorizedError();
@@ -137,6 +144,7 @@ export async function getCurrentUser(token: string): Promise<CurrentUser> {
   return foundUser;
 }
 
+/** Menghapus session berdasarkan token dan menolak token yang tidak aktif. */
 export async function logoutUser(token: string): Promise<void> {
   if (!token) {
     throw new UnauthorizedError();
