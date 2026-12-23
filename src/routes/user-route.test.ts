@@ -8,16 +8,25 @@ class MockEmailAlreadyRegisteredError extends Error {
   }
 }
 
-const registeredEmails = new Set<string>();
+class MockInvalidCredentialsError extends Error {
+  constructor() {
+    super("email atau password salah");
+    this.name = "InvalidCredentialsError";
+  }
+}
+
+const registeredUsers = new Map<string, string>();
+const sessions = new Map<string, string>();
 
 mock.module("../services/user-service", () => ({
   EmailAlreadyRegisteredError: MockEmailAlreadyRegisteredError,
+  InvalidCredentialsError: MockInvalidCredentialsError,
   registerUser: async (input: {
     name: string;
     email: string;
     password: string;
   }) => {
-    if (registeredEmails.has(input.email)) {
+    if (registeredUsers.has(input.email)) {
       throw new MockEmailAlreadyRegisteredError();
     }
     const hash = await Bun.password.hash(input.password, {
@@ -25,7 +34,16 @@ mock.module("../services/user-service", () => ({
     });
     expect(hash.startsWith("$2")).toBe(true);
     expect(await Bun.password.verify(input.password, hash)).toBe(true);
-    registeredEmails.add(input.email);
+    registeredUsers.set(input.email, hash);
+  },
+  loginUser: async (input: { email: string; password: string }) => {
+    const hash = registeredUsers.get(input.email);
+    if (!hash || !(await Bun.password.verify(input.password, hash))) {
+      throw new MockInvalidCredentialsError();
+    }
+    const token = crypto.randomUUID();
+    sessions.set(token, input.email);
+    return token;
   },
 }));
 
@@ -34,7 +52,7 @@ const testApp = new Elysia().use(userRoute);
 
 describe("POST /api/user", () => {
   it("registers a new user and returns { data: 'ok' }", async () => {
-    registeredEmails.clear();
+    registeredUsers.clear();
 
     const response = await testApp.handle(
       new Request("http://localhost/api/user", {
@@ -53,8 +71,8 @@ describe("POST /api/user", () => {
   });
 
   it("returns { error: 'email sudah terdaftar' } when email already exists", async () => {
-    registeredEmails.clear();
-    registeredEmails.add("eko@localhost");
+    registeredUsers.clear();
+    registeredUsers.set("eko@localhost", "existing-hash");
 
     const response = await testApp.handle(
       new Request("http://localhost/api/user", {
@@ -80,6 +98,89 @@ describe("POST /api/user", () => {
         body: JSON.stringify({
           name: "",
           email: "eko@localhost",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(422);
+  });
+});
+
+describe("POST /api/user/login", () => {
+  it("logs in a registered user and returns a UUID token", async () => {
+    registeredUsers.clear();
+    sessions.clear();
+    const hash = await Bun.password.hash("rahasia", { algorithm: "bcrypt" });
+    registeredUsers.set("eko@localhost", hash);
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "eko@localhost",
+          password: "rahasia",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: string };
+    expect(body.data).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    );
+    expect(sessions.get(body.data)).toBe("eko@localhost");
+  });
+
+  it("returns 401 when email is not found", async () => {
+    registeredUsers.clear();
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "unknown@localhost",
+          password: "rahasia",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: "email atau password salah",
+    });
+  });
+
+  it("returns 401 when password is wrong", async () => {
+    registeredUsers.clear();
+    const hash = await Bun.password.hash("rahasia", { algorithm: "bcrypt" });
+    registeredUsers.set("eko@localhost", hash);
+
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "eko@localhost",
+          password: "salah",
+        }),
+      })
+    );
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({
+      error: "email atau password salah",
+    });
+  });
+
+  it("rejects invalid login payload with 422", async () => {
+    const response = await testApp.handle(
+      new Request("http://localhost/api/user/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: "",
         }),
       })
     );

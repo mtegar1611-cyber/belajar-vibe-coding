@@ -8,6 +8,13 @@
       "when": 1797980995532,
       "tag": "0000_rapid_juggernaut",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1797982117579,
+      "tag": "0001_fat_scarlet_spider",
+      "breakpoints": true
     }
   ]
 }
